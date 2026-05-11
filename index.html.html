@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Merge & Monopoly — combine merge tile gameplay with property trading">
+<title>Merge & Monopoly</title>
+<link rel="manifest" href="data:application/json;base64,eyJuYW1lIjoiTWVyZ2UgJiBNb25vcG9seSIsInNob3J0X25hbWUiOiJNZXJnZU9wIiwiZGlzcGxheSI6InN0YW5kYWxvbmUiLCJiYWNrZ3JvdW5kX2NvbG9yIjoiIzBhMGExMiIsInRoZW1lX2NvbG9yIjoiIzAwZmZhMyIsInN0YXJ0X3VybCI6Ii4ifQ==">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;700;800&display=swap');
+
+  :root {
+    --bg: #0a0a12;
+    --surface: #12121f;
+    --surface2: #1a1a2e;
+    --accent: #00ffa3;
+    --accent2: #ff6b6b;
+    --accent3: #ffd93d;
+    --text: #e8e8f0;
+    --muted: #6b6b8a;
+    --border: rgba(255,255,255,0.08);
+    --you: #00ffa3;
+    --ai: #ff6b6b;
+    --radius: 10px;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at 20% 20%, rgba(0,255,163,0.04) 0%, transparent 60%),
+                radial-gradient(ellipse at 80% 80%, rgba(255,107,107,0.04) 0%, transparent 60%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  #app {
+    max-width: 700px;
+    margin: 0 auto;
+    padding: 1rem;
+    position: relative;
+    z-index: 1;
+  }
+
+  header {
+    text-align: center;
+    padding: 1.5rem 0 1rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1rem;
+  }
+
+  header h1 {
+    font-family: var(--font-head);
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--text);
+  }
+
+  header h1 span { color: var(--accent); }
+
+  header p {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .hud {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .stat {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px;
+    text-align: center;
+  }
+
+  .stat-label { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .stat-val { font-size: 15px; font-weight: 700; color: var(--text); margin-top: 2px; }
+  .stat-val.green { color: var(--accent); }
+  .stat-val.red { color: var(--accent2); }
+
+  .section-label {
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    margin-bottom: 6px;
+    margin-top: 12px;
+  }
+
+  /* Board */
+  #board {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 3px;
+    margin-bottom: 4px;
+  }
+
+  .cell {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 2px;
+    min-height: 66px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: border-color .15s, background .15s;
+    position: relative;
+    text-align: center;
+    overflow: hidden;
+  }
+
+  .cell::before {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 3px;
+    background: transparent;
+    transition: background .15s;
+  }
+
+  .cell:hover { background: var(--surface2); }
+  .cell.owned-you { border-color: var(--you); }
+  .cell.owned-you::before { background: var(--you); }
+  .cell.owned-ai { border-color: var(--ai); }
+  .cell.owned-ai::before { background: var(--ai); }
+
+  .cell-icon { font-size: 17px; line-height: 1; }
+  .cell-name { font-size: 7.5px; color: var(--muted); margin-top: 2px; line-height: 1.2; }
+  .cell-price { font-size: 7.5px; color: var(--accent3); margin-top: 1px; }
+  .cell-rent { font-size: 7.5px; color: var(--accent); margin-top: 1px; }
+  .cell-upg { font-size: 8px; }
+  .token { font-size: 10px; position: absolute; top: 2px; }
+  .token.you { right: 2px; }
+  .token.ai { left: 2px; }
+
+  /* Dice */
+  .dice-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 8px;
+  }
+
+  .die {
+    width: 42px; height: 42px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    transition: transform .1s;
+  }
+
+  .die.rolling { animation: dicespin .5s ease; }
+
+  @keyframes dicespin {
+    0% { transform: rotate(0deg) scale(1); }
+    25% { transform: rotate(90deg) scale(1.15); }
+    75% { transform: rotate(270deg) scale(1.15); }
+    100% { transform: rotate(360deg) scale(1); }
+  }
+
+  .dice-sum { font-size: 13px; color: var(--muted); }
+
+  /* Merge grid */
+  #merge-grid {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    cursor: pointer;
+    transition: transform .1s, border-color .1s;
+  }
+
+  .tile:hover { transform: scale(1.05); }
+  .tile:active { transform: scale(.95); }
+  .tile.empty { opacity: .25; cursor: default; }
+  .tile.empty:hover { transform: none; }
+  .tile.sel { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(0,255,163,.25); }
+
+  /* Card overlay */
+  #card-overlay {
+    display: none;
+    background: var(--surface2);
+    border: 1px solid var(--accent3);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-bottom: 10px;
+    text-align: center;
+    animation: pop .2s ease;
+  }
+
+  @keyframes pop {
+    0% { transform: scale(.92); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .card-icon { font-size: 36px; margin-bottom: 8px; }
+  .card-title { font-family: var(--font-head); font-size: 15px; font-weight: 700; color: var(--accent3); margin-bottom: 4px; }
+  .card-desc { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+
+  /* Buttons */
+  .actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+
+  button {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 9px 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: background .12s, border-color .12s, transform .1s;
+    letter-spacing: .02em;
+  }
+
+  button:hover { background: var(--surface2); border-color: rgba(255,255,255,.2); }
+  button:active { transform: scale(.97); }
+  button.primary { border-color: var(--accent); color: var(--accent); }
+  button.primary:hover { background: rgba(0,255,163,.08); }
+  button.danger { border-color: var(--accent2); color: var(--accent2); }
+  button.danger:hover { background: rgba(255,107,107,.08); }
+
+  /* Log */
+  #log {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 38px;
+    line-height: 1.6;
+    margin-bottom: 10px;
+  }
+
+  /* Upgrade panel */
+  #upg-panel {
+    display: none;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  .upg-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 8px; }
+
+  .upg-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    gap: 8px;
+  }
+
+  .upg-row:last-child { border-bottom: none; }
+  .upg-row .upg-name { flex: 1; color: var(--text); }
+  .upg-row .upg-rent { color: var(--accent); font-size: 11px; }
+  .upg-row button { padding: 4px 10px; font-size: 11px; flex-shrink: 0; }
+
+  /* Win screen */
+  #win-screen {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(10,10,18,.92);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 2rem;
+  }
+
+  #win-screen.show { display: flex; animation: pop .3s ease; }
+  #win-screen h2 { font-family: var(--font-head); font-size: 2.5rem; font-weight: 800; margin-bottom: 1rem; }
+  #win-screen p { font-size: 13px; color: var(--muted); margin-bottom: 1.5rem; }
+  #win-screen button { font-size: 14px; padding: 12px 28px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--surface2); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <header>
+    <h1>Merge <span>&</span> Monopoly</h1>
+    <p>Merge tiles · Trade properties · Beat the AI</p>
+  </header>
+
+  <div class="hud">
+    <div class="stat"><div class="stat-label">💰 Your cash</div><div class="stat-val green" id="h-cash">$500</div></div>
+    <div class="stat"><div class="stat-label">🤖 AI cash</div><div class="stat-val red" id="h-ai">$500</div></div>
+    <div class="stat"><div class="stat-label">🏠 Props you/AI</div><div class="stat-val" id="h-props">0/0</div></div>
+    <div class="stat"><div class="stat-label">🎯 Round</div><div class="stat-val" id="h-round">1</div></div>
+  </div>
+
+  <div class="dice-row">
+    <div class="die" id="d1">🎲</div>
+    <div class="die" id="d2">🎲</div>
+    <span class="dice-sum" id="dice-sum"></span>
+  </div>
+
+  <div id="card-overlay">
+    <div class="card-icon" id="co-icon"></div>
+    <div class="card-title" id="co-title"></div>
+    <div class="card-desc" id="co-desc"></div>
+    <button class="primary" onclick="dismissCard()">Got it</button>
+  </div>
+
+  <div class="section-label">🗺️ Board — tap your property to upgrade (🏠→🏨→🏰)</div>
+  <div id="board"></div>
+
+  <div class="section-label">🧩 Merge grid — tap two matching tiles to combine & earn cash</div>
+  <div id="merge-grid"></div>
+
+  <div id="upg-panel">
+    <div class="upg-title">Your properties</div>
+    <div id="upg-list"></div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="btn-roll">🎲 Roll dice</button>
+    <button id="btn-merge">🔀 Merge</button>
+    <button class="danger" id="btn-sell">💸 Sell tile</button>
+    <button id="btn-upg">🏠 Upgrades</button>
+  </div>
+
+  <div id="log">Welcome! You are 🟢, AI is 🔴. Roll the dice to begin your turn.</div>
+</div>
+
+<div id="win-screen">
+  <h2 id="win-title">You win! 🎉</h2>
+  <p id="win-desc">Incredible run.</p>
+  <button class="primary" onclick="resetGame()">Play again</button>
+</div>
+
+<script>
+const DICE_FACES = ['⚀','⚁','⚂','⚃','⚄','⚅'];
+
+const BOARD = [
+  {n:'Go',i:'🏁',p:0,r:0},
+  {n:'Tile Shop',i:'🏪',p:60,r:10},
+  {n:'Merge Lab',i:'🔬',p:80,r:14},
+  {n:'Power Plant',i:'⚡',p:100,r:18},
+  {n:'Mine',i:'⛏️',p:110,r:20},
+  {n:'Market',i:'🛒',p:130,r:24},
+  {n:'Tax!',i:'📋',p:0,r:-50},
+  {n:'Factory',i:'🏭',p:150,r:28},
+  {n:'Crystal Cave',i:'💎',p:180,r:35},
+  {n:'Bank',i:'🏦',p:0,r:100},
+  {n:'Foundry',i:'🔥',p:220,r:40},
+  {n:'Asteroid',i:'🌑',p:250,r:50},
+  {n:'Chance',i:'❓',p:0,r:0},
+  {n:'Neon Hub',i:'🌃',p:280,r:55},
+  {n:'Skyport',i:'✈️',p:300,r:60},
+  {n:'Observatory',i:'🔭',p:320,r:65},
+  {n:'Community',i:'🎁',p:0,r:0},
+  {n:'Lunar Base',i:'🌕',p:350,r:75},
+  {n:'Orbital HQ',i:'🛸',p:400,r:90},
+  {n:'Nexus',i:'⭕',p:0,r:0},
+  {n:'Void Engine',i:'🕳️',p:500,r:120},
+];
+
+const UPG_COST = [100,200,400];
+const UPG_MULT = [1,2,4,8];
+const UPG_ICONS = ['','🏠','🏨','🏰'];
+
+const TILES = ['🪨','🪨','🔥','🔥','💎','💎','⚡','⚡','🌿','🌿','🌊','🌊','🧲','🧲'];
+const MERGE_MAP = {
+  '🪨🪨':'⛏️','🔥🔥':'💥','💎💎':'👑','⚡⚡':'🌩️','🌿🌿':'🌳','🌊🌊':'🔮','🧲🧲':'🔮',
+  '⛏️⛏️':'🏆','💥💥':'☄️','👑👑':'🌟','🌩️🌩️':'🌟','🌳🌳':'🌟','🔮🔮':'🌟',
+  '🏆🏆':'🏅','☄️☄️':'🏅','🌟🌟':'🏅'
+};
+const TILE_VAL = {
+  '🪨':5,'🔥':5,'💎':5,'⚡':5,'🌿':5,'🌊':5,'🧲':5,
+  '⛏️':15,'💥':15,'👑':20,'🌩️':15,'🌳':15,'🔮':20,
+  '🏆':50,'☄️':60,'🌟':100,'🏅':200
+};
+
+const CHANCE = [
+  {i:'💰',t:'Payday!',d:'Collect $150 bonus.',f:s=>{s.cash+=150}},
+  {i:'⚡',t:'Power surge',d:'Earn $80 from your tiles.',f:s=>{s.cash+=80}},
+  {i:'🏗️',t:'Building boom',d:'Free upgrade on one property.',f:s=>{freeUpgrade(s,'you')}},
+  {i:'📉',t:'Market crash',d:'Lose $100.',f:s=>{s.cash=Math.max(0,s.cash-100)}},
+  {i:'🚀',t:'Teleport',d:'Move to Orbital HQ.',f:s=>{s.pos=18;renderBoard()}},
+  {i:'🎁',t:'Windfall',d:'Collect $200.',f:s=>{s.cash+=200}},
+  {i:'🦠',t:'Merger tax',d:'Pay $75 per house you own.',f:s=>{const h=Object.values(s.upgrades).reduce((a,b)=>a+b,0);s.cash=Math.max(0,s.cash-75*h)}},
+  {i:'🃏',t:'Lucky draw',d:'Get 2 random merge tiles.',f:s=>{addTile();addTile()}},
+];
+
+const COMMUNITY = [
+  {i:'🤝',t:'Community grant',d:'Collect $120.',f:s=>{s.cash+=120}},
+  {i:'🏥',t:'Medical bill',d:'Pay $80.',f:s=>{s.cash=Math.max(0,s.cash-80)}},
+  {i:'🎓',t:'Education bonus',d:'$50 per property you own.',f:s=>{s.cash+=50*Object.keys(s.owned).length}},
+  {i:'🌱',t:'Green energy',d:'Your next merge earns double!',f:s=>{s.doubleNext=true}},
+  {i:'🏦',t:'Bank error',d:'Collect $250.',f:s=>{s.cash+=250}},
+  {i:'🔧',t:'Repairs',d:'Pay $50 per upgrade level total.',f:s=>{const t=Object.values(s.upgrades).reduce((a,b)=>a+b,0);s.cash=Math.max(0,s.cash-50*t)}},
+];
+
+let pendingCard = null;
+
+let S = {
+  cash:500, pos:0,
+  ai:{cash:500,pos:0},
+  round:1, canRoll:true, aiTurn:false,
+  owned:{}, aiOwned:{},
+  upgrades:{}, aiUpgrades:{},
+  mergeGrid:Array(10).fill(null),
+  selTile:null,
+  doubleNext:false,
+  showUpg:false
+};
+
+function $(id){ return document.getElementById(id); }
+function fmt(n){ return '$'+Math.round(n).toLocaleString(); }
+function log(m){ $('log').textContent = m; }
+function rand(n){ return Math.ceil(Math.random()*n); }
+function pick(arr){ return arr[Math.floor(Math.random()*arr.length)]; }
+
+function updateHUD(){
+  $('h-cash').textContent = fmt(S.cash);
+  $('h-ai').textContent = fmt(S.ai.cash);
+  $('h-props').textContent = Object.keys(S.owned).length+'/'+Object.keys(S.aiOwned).length;
+  $('h-round').textContent = S.round;
+  checkWin();
+}
+
+function checkWin(){
+  if(S.cash<=0){ showWin(false, 'You ran out of cash.'); }
+  if(S.ai.cash<=0){ showWin(true, 'The AI went bankrupt!'); }
+  if(S.round>20){
+    if(S.cash>S.ai.cash) showWin(true,'You had more cash after 20 rounds!');
+    else showWin(false,'The AI had more cash after 20 rounds.');
+  }
+}
+
+function showWin(won, reason){
+  $('win-title').textContent = won ? 'You win! 🎉' : 'AI wins! 🤖';
+  $('win-title').style.color = won ? 'var(--accent)' : 'var(--accent2)';
+  $('win-desc').textContent = reason + (won ? ' Brilliant strategy!' : ' Better luck next time!');
+  $('win-screen').classList.add('show');
+}
+
+function resetGame(){
+  S = {
+    cash:500,pos:0,ai:{cash:500,pos:0},round:1,canRoll:true,aiTurn:false,
+    owned:{},aiOwned:{},upgrades:{},aiUpgrades:{},
+    mergeGrid:Array(10).fill(null),selTile:null,doubleNext:false,showUpg:false
+  };
+  $('win-screen').classList.remove('show');
+  $('card-overlay').style.display='none';
+  $('d1').textContent='🎲'; $('d2').textContent='🎲'; $('dice-sum').textContent='';
+  log('New game! You are 🟢, AI is 🔴. Roll to start!');
+  updateHUD(); renderBoard(); renderMergeGrid();
+}
+
+function rentForCell(idx, owner){
+  const upgs = (owner==='you'?S.upgrades:S.aiUpgrades)[idx]||0;
+  return Math.round(BOARD[idx].r * UPG_MULT[upgs]);
+}
+
+function renderBoard(){
+  const b = $('board'); b.innerHTML = '';
+  BOARD.forEach((cell,i)=>{
+    const d = document.createElement('div');
+    d.className = 'cell' + (S.owned[i]?' owned-you':S.aiOwned[i]?' owned-ai':'');
+    let tokens = '';
+    if(S.pos===i) tokens += '<span class="token you">🟢</span>';
+    if(S.ai.pos===i) tokens += '<span class="token ai">🔴</span>';
+    const upg = (S.upgrades[i]||S.aiUpgrades[i]||0);
+    let inner = `<span class="cell-icon">${cell.i}</span><span class="cell-name">${cell.n}</span>`;
+    if(cell.p>0 && !S.owned[i] && !S.aiOwned[i]) inner += `<span class="cell-price">${fmt(cell.p)}</span>`;
+    if((S.owned[i]||S.aiOwned[i]) && cell.r>0){
+      const owner = S.owned[i]?'you':'ai';
+      inner += `<span class="cell-rent">+${fmt(rentForCell(i,owner))}</span>`;
+    }
+    if(upg>0) inner += `<span class="cell-upg">${UPG_ICONS[upg]}</span>`;
+    d.innerHTML = tokens+inner;
+    if(cell.p>0 && !S.aiOwned[i]){
+      d.onclick = () => {
+        if(S.owned[i]) showUpgForCell(i);
+        else tryBuy(i);
+      };
+    }
+    b.appendChild(d);
+  });
+}
+
+function renderMergeGrid(){
+  const g = $('merge-grid'); g.innerHTML = '';
+  S.mergeGrid.forEach((tile,i)=>{
+    const d = document.createElement('div');
+    d.className = 'tile'+(tile?'':' empty')+(S.selTile===i?' sel':'');
+    d.textContent = tile||'';
+    if(tile){
+      d.onclick = ()=>{
+        if(S.selTile===null){ S.selTile=i; }
+        else if(S.selTile===i){ S.selTile=null; }
+        else { doMerge(S.selTile,i); S.selTile=null; }
+        renderMergeGrid();
+      };
+    }
+    g.appendChild(d);
+  });
+}
+
+function addTile(){
+  const t = pick(TILES);
+  const e = S.mergeGrid.findIndex(x=>x===null);
+  if(e>=0) S.mergeGrid[e]=t;
+  return t;
+}
+
+function doMerge(a,b){
+  const ta=S.mergeGrid[a], tb=S.mergeGrid[b];
+  if(!ta||!tb){ log('Select two tiles.'); return; }
+  const res = MERGE_MAP[ta+tb]||MERGE_MAP[tb+ta];
+  if(!res){ log(ta+' and '+tb+' cannot merge — try matching pairs!'); return; }
+  const val = Math.round((TILE_VAL[res]||10)*(S.doubleNext?2:1));
+  S.mergeGrid[a]=res; S.mergeGrid[b]=null;
+  S.cash+=val; S.doubleNext=false;
+  log('Merged '+ta+'+'+tb+' → '+res+'! Earned '+fmt(val)+'!');
+  updateHUD(); renderMergeGrid();
+}
+
+function tryBuy(i){
+  if(S.aiTurn) return;
+  const cell = BOARD[i];
+  if(S.pos!==i){ log('Move to '+cell.n+' first to buy it.'); return; }
+  if(S.cash<cell.p){ log('Need '+fmt(cell.p)+' — you have '+fmt(S.cash)+'.'); return; }
+  S.cash-=cell.p; S.owned[i]=true; S.upgrades[i]=0;
+  log('Bought '+cell.n+' for '+fmt(cell.p)+'! Earns '+fmt(cell.r)+'/lap.');
+  updateHUD(); renderBoard();
+}
+
+function showUpgForCell(i){
+  if(S.aiTurn) return;
+  const upg = S.upgrades[i]||0;
+  if(upg>=3){ log(BOARD[i].n+' is fully upgraded (🏰)!'); return; }
+  const cost = UPG_COST[upg];
+  if(S.cash<cost){ log('Need '+fmt(cost)+' to upgrade '+BOARD[i].n+'.'); return; }
+  S.cash-=cost; S.upgrades[i]=(upg+1);
+  log(UPG_ICONS[upg+1]+' Upgraded '+BOARD[i].n+'! Rent now '+fmt(rentForCell(i,'you'))+'/lap.');
+  updateHUD(); renderBoard(); if(S.showUpg) renderUpgPanel();
+}
+
+function freeUpgrade(s, who){
+  const owned = who==='you'?Object.keys(s.owned):Object.keys(s.aiOwned);
+  const upgMap = who==='you'?s.upgrades:s.aiUpgrades;
+  const eligible = owned.filter(k=>BOARD[k].p>0&&(upgMap[k]||0)<3);
+  if(eligible.length>0){ const k=eligible[0]; upgMap[k]=(upgMap[k]||0)+1; }
+}
+
+function renderUpgPanel(){
+  const list = $('upg-list'); list.innerHTML='';
+  const keys = Object.keys(S.owned).filter(k=>BOARD[k].p>0);
+  if(!keys.length){
+    list.innerHTML='<div style="font-size:12px;color:var(--muted)">No properties yet.</div>';
+    return;
+  }
+  keys.forEach(k=>{
+    const cell=BOARD[k]; const upg=S.upgrades[k]||0;
+    const div=document.createElement('div'); div.className='upg-row';
+    const costStr = upg<3?fmt(UPG_COST[upg]):'Max';
+    div.innerHTML = `
+      <span class="upg-name">${cell.i} ${cell.n} ${UPG_ICONS[upg]||''}</span>
+      <span class="upg-rent">+${fmt(rentForCell(parseInt(k),'you'))}/lap</span>
+      ${upg<3?`<button onclick="showUpgForCell(${k});renderBoard();if(S.showUpg)renderUpgPanel()">Upg ${costStr}</button>`
+             :'<span style="font-size:11px;color:var(--accent)">MAX</span>'}
+    `;
+    list.appendChild(div);
+  });
+}
+
+function showCard(cards){
+  const card = pick(cards);
+  $('co-icon').textContent=card.i;
+  $('co-title').textContent=card.t;
+  $('co-desc').textContent=card.d;
+  $('card-overlay').style.display='block';
+  pendingCard=card;
+}
+
+function dismissCard(){
+  $('card-overlay').style.display='none';
+  if(pendingCard){ pendingCard.f(S); pendingCard=null; updateHUD(); renderBoard(); renderMergeGrid(); }
+}
+
+function animateDice(v1, v2, cb){
+  const d1=$('d1'), d2=$('d2');
+  d1.classList.add('rolling'); d2.classList.add('rolling');
+  let t=0;
+  const itv = setInterval(()=>{
+    d1.textContent=DICE_FACES[Math.floor(Math.random()*6)];
+    d2.textContent=DICE_FACES[Math.floor(Math.random()*6)];
+    t++;
+    if(t>8){
+      clearInterval(itv);
+      d1.classList.remove('rolling'); d2.classList.remove('rolling');
+      d1.textContent=DICE_FACES[v1-1]; d2.textContent=DICE_FACES[v2-1];
+      $('dice-sum').textContent='= '+(v1+v2);
+      setTimeout(cb,300);
+    }
+  },55);
+}
+
+function processLanding(pos, who){
+  const cell = BOARD[pos];
+  let msg = '';
+  if(cell.r<0){
+    if(who==='you') S.cash=Math.max(0,S.cash+cell.r);
+    else S.ai.cash=Math.max(0,S.ai.cash+cell.r);
+    msg += ' Paid tax '+fmt(Math.abs(cell.r))+'.';
+  }
+  if(cell.n==='Chance'){ showCard(CHANCE); return msg+' Drew a Chance card!'; }
+  if(cell.n==='Community'){ showCard(COMMUNITY); return msg+' Drew a Community card!'; }
+  if(cell.n==='Bank'){
+    if(who==='you') S.cash+=100; else S.ai.cash+=100;
+    msg += ' +$100 bank bonus!';
+  }
+  if(cell.n==='Nexus'){
+    if(who==='you'){ addTile(); msg+=' Got a tile at Nexus!'; }
+  }
+  if(who==='you' && S.aiOwned[pos] && cell.r>0){
+    const rent=rentForCell(pos,'ai');
+    S.cash=Math.max(0,S.cash-rent); S.ai.cash+=rent;
+    msg += ' Paid '+fmt(rent)+' rent to AI.';
+  }
+  if(who==='ai' && S.owned[pos] && cell.r>0){
+    const rent=rentForCell(pos,'you');
+    S.ai.cash=Math.max(0,S.ai.cash-rent); S.cash+=rent;
+    msg += ' AI paid you '+fmt(rent)+' rent!';
+  }
+  return msg;
+}
+
+function aiDecide(){
+  const pos=S.ai.pos; const cell=BOARD[pos];
+  if(cell.p>0 && !S.aiOwned[pos] && !S.owned[pos] && S.ai.cash>=cell.p){
+    S.ai.cash-=cell.p; S.aiOwned[pos]=true; S.aiUpgrades[pos]=0;
+  }
+  Object.keys(S.aiOwned).forEach(k=>{
+    const upg=S.aiUpgrades[k]||0;
+    if(upg<3 && S.ai.cash>=UPG_COST[upg]*1.4){
+      S.ai.cash-=UPG_COST[upg]; S.aiUpgrades[k]=upg+1;
+    }
+  });
+}
+
+function doPlayerRoll(){
+  if(!S.canRoll){ log('Wait for your next turn!'); return; }
+  if(S.aiTurn){ log('AI is taking its turn...'); return; }
+  const v1=rand(6), v2=rand(6);
+  animateDice(v1, v2, ()=>{
+    const prev=S.pos; S.pos=(S.pos+v1+v2)%BOARD.length;
+    let msg='You rolled '+(v1+v2)+' → '+BOARD[S.pos].n+'.';
+    if(S.pos<prev){
+      S.cash+=200; S.round++;
+      let rent=0; Object.keys(S.owned).forEach(k=>{ rent+=rentForCell(parseInt(k),'you'); });
+      S.cash+=rent;
+      msg+=' Passed Go! +$200 +'+fmt(rent)+' rent!';
+    }
+    msg+=processLanding(S.pos,'you');
+    const t=addTile(); msg+=' Got '+t+' tile!';
+    log(msg); updateHUD(); renderBoard(); renderMergeGrid();
+    S.canRoll=false;
+    setTimeout(()=>doAiRoll(), 1200);
+  });
+}
+
+function doAiRoll(){
+  S.aiTurn=true;
+  const v1=rand(6), v2=rand(6);
+  const prev=S.ai.pos; S.ai.pos=(S.ai.pos+v1+v2)%BOARD.length;
+  let msg='🤖 AI rolled '+(v1+v2)+' → '+BOARD[S.ai.pos].n+'.';
+  if(S.ai.pos<prev){
+    S.ai.cash+=200;
+    let rent=0; Object.keys(S.aiOwned).forEach(k=>{ rent+=rentForCell(parseInt(k),'ai'); });
+    S.ai.cash+=rent;
+    msg+=' AI passed Go! +$200 +'+fmt(rent)+' rent.';
+  }
+  msg+=processLanding(S.ai.pos,'ai');
+  aiDecide();
+  log(msg+' Your turn — roll!');
+  updateHUD(); renderBoard(); renderMergeGrid();
+  S.canRoll=true; S.aiTurn=false;
+}
+
+$('btn-roll').onclick = doPlayerRoll;
+
+$('btn-merge').onclick = ()=>{
+  if(S.selTile===null){ log('Tap a tile to select it, then tap another to merge.'); return; }
+  log('Now tap a second tile to merge with the selected one.');
+};
+
+$('btn-sell').onclick = ()=>{
+  if(S.selTile===null){ log('Tap a tile first, then press Sell.'); return; }
+  const t=S.mergeGrid[S.selTile]; if(!t){ log('No tile selected.'); return; }
+  const val=Math.round((TILE_VAL[t]||5)*.6);
+  S.cash+=val; S.mergeGrid[S.selTile]=null; S.selTile=null;
+  log('Sold '+t+' for '+fmt(val)+'.');
+  updateHUD(); renderMergeGrid();
+};
+
+$('btn-upg').onclick = ()=>{
+  S.showUpg=!S.showUpg;
+  const panel=$('upg-panel');
+  if(!S.showUpg){ panel.style.display='none'; return; }
+  renderUpgPanel();
+  panel.style.display='block';
+};
+
+updateHUD();
+renderBoard();
+renderMergeGrid();
+</script>
+</body>
+</html>
